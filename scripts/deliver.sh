@@ -69,19 +69,27 @@ else:
     sys.exit("No published JAR in snapshot metadata")
 ')
         fi
+        printf '%s\n' "$published_version" > "$app/target/published-version"
         printf '%s\n' "$artifact_url/sample-service-$published_version.jar" > "$app/target/published-jar"
         ;;
     image)
-        login
-        tag=$version
-        if [[ $jar_repo == maven-snapshots ]]; then
-            tag="${version}-$(date -u +%Y%m%d%H%M%S)-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
+        if [[ ! -s $app/target/published-version ]]; then
+            echo 'Run the jar stage first: the image is tagged with the published JAR version.' >&2
+            exit 1
         fi
+        # A snapshot image takes the timestamped Maven version, so the tag names its exact JAR.
+        tag=$(cat "$app/target/published-version")
+        login
         docker build --pull -t "$image_repo:$tag" "$app"
-        docker push "$image_repo:$tag" | tee "$app/target/docker-push.log"
-        digest=$(awk '/digest: sha256:/ {for (i=1; i<NF; i++) if ($i=="digest:") print $(i+1)}' "$app/target/docker-push.log")
-        [[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
-        printf '%s@%s\n' "$image_repo" "$digest" > "$app/target/published-image"
+        docker push "$image_repo:$tag"
+        # The daemon records the pushed manifest digest; this does not depend on push output format.
+        published_image=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image_repo:$tag" |
+            grep -m1 -E "^$image_repo@sha256:[a-f0-9]{64}\$" || true)
+        if [[ -z $published_image ]]; then
+            echo "No registry digest recorded for $image_repo:$tag after push." >&2
+            exit 1
+        fi
+        printf '%s\n' "$published_image" > "$app/target/published-image"
         ;;
     verify)
         nexus_get "$(cat "$app/target/published-jar")" -o "$app/target/downloaded.jar"

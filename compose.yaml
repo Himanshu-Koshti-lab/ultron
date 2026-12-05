@@ -12,7 +12,7 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
     group_add:
-      - "${DOCKER_GID:-0}"
+      - "${DOCKER_GID:?Run make up so DOCKER_GID is written to .env}"
     environment:
       NEXUS_URL: http://nexus:8081
       REGISTRY: 127.0.0.1:5000
@@ -23,6 +23,11 @@ services:
       - ./config:/source/config:ro
       - ./scripts:/source/scripts:ro
       - /var/run/docker.sock:/var/run/docker.sock
+    secrets:
+      - nexus-publisher
+secrets:
+  nexus-publisher:
+    file: ./.local/nexus-publisher.env
 volumes:
   nexus-data:
   jenkins-data:
