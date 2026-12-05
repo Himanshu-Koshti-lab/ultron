@@ -18,7 +18,7 @@ The command starts the stack, configures Nexus, and runs the full workflow. The 
 | Nexus UI and Maven repositories | http://127.0.0.1:8081 |
 | Nexus Docker registry | 127.0.0.1:5000 |
 
-Nexus setup creates a scoped publisher account, enables the Docker bearer token realm, and uses the Maven repositories provisioned by a fresh Nexus instance. The administrator password is in `.local/nexus-admin.password` and the publisher credentials are in `.local/nexus-publisher.env`. Keep those files with their Nexus volume: rerunning `make bootstrap` resets the publisher password to match the file, but a lost administrator password can't be recovered. `make reset` asks for confirmation, then deletes both volumes and `.local/` so you can start over. Jenkins never uses the Nexus administrator account.
+Nexus setup creates a scoped publisher account, enables the Docker bearer token realm, and uses the Maven repositories provisioned by a fresh Nexus instance. The administrator password is in `.local/nexus-admin.password` and the publisher credentials are in `.local/nexus-publisher.env`. Sign in to the Nexus UI to browse repositories: anonymous access is off, so signed-out pages return 404. Keep those files with their Nexus volume: rerunning `make bootstrap` resets the publisher password to match the file, but a lost administrator password can't be recovered. `make reset` asks for confirmation, then deletes both volumes and `.local/` so you can start over. Jenkins never uses the Nexus administrator account.
 
 If the Docker daemon has a custom insecure-registry policy, it must permit the loopback registry at `127.0.0.1:5000`. Keep the stack loopback-only. Jenkins uses the host Docker socket, which grants its jobs control of that daemon. Run trusted source and jobs on this lab.
 
@@ -26,7 +26,7 @@ If the Docker daemon has a custom insecure-registry policy, it must permit the l
 
 1. Run `make up` and `make bootstrap` if you haven't run `make demo`.
 2. Open Jenkins and unlock it with the password from `docker compose exec -T jenkins cat /var/jenkins_home/secrets/initialAdminPassword`. Complete the setup wizard and create an administrator account. The image already includes the Pipeline and Credentials Binding plugins.
-3. Under **Manage Jenkins → Credentials**, add a global **Username with password** credential with ID `nexus-publisher`. Copy the username and password from `.local/nexus-publisher.env`.
+3. Jenkins loads the `nexus-publisher` credential from `.local/nexus-publisher.env` at startup, so there is nothing to add by hand. `make up` creates that file before starting Jenkins, and Jenkins receives only that file, never the Nexus administrator password.
 4. Open the preconfigured **sample-service** job and select **Build Now**. Jenkins copies the local source into its workspace for each run. After editing the Jenkinsfile, run `docker compose restart jenkins` to reload the job definition.
 
 The pipeline runs Maven tests and deploys the JAR, builds and pushes a container with that exact JAR, then downloads the JAR and pulls the image by digest. It compares both JARs byte-for-byte to the build output and waits for the container health check. The Jenkins job and terminal demo use the same sample Maven coordinates. Run them one at a time so they don't race to update the snapshot metadata.

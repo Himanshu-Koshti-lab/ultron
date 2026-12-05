@@ -23,6 +23,11 @@ services:
       - ./config:/source/config:ro
       - ./scripts:/source/scripts:ro
       - /var/run/docker.sock:/var/run/docker.sock
+    secrets:
+      - nexus-publisher
+secrets:
+  nexus-publisher:
+    file: ./.local/nexus-publisher.env
 volumes:
   nexus-data:
   jenkins-data:

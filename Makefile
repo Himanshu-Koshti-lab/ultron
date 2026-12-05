@@ -6,6 +6,7 @@ export DOCKER_GID := $(shell stat -c '%g' /var/run/docker.sock)
 # .env lets plain docker compose commands find DOCKER_GID too.
 up:
 	printf 'DOCKER_GID=%s\n' "$$DOCKER_GID" > .env
+	bash infra/credentials.sh
 	docker compose up -d --build
 
 bootstrap:

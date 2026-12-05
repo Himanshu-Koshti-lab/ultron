@@ -4,19 +4,7 @@ cd "$(dirname "$0")/../.."
 
 base=http://127.0.0.1:8081
 api=$base/service/rest/v1
-umask 077
-mkdir -p .local
-
-random_password() {
-    od -An -N24 -tx1 /dev/urandom | tr -d ' \n'
-}
-
-if [[ ! -s .local/nexus-admin.password ]]; then
-    random_password > .local/nexus-admin.password
-fi
-if [[ ! -s .local/nexus-publisher.env ]]; then
-    printf 'NEXUS_USER=publisher\nNEXUS_PASSWORD=%s\n' "$(random_password)" > .local/nexus-publisher.env
-fi
+bash infra/credentials.sh
 source .local/nexus-publisher.env
 admin_password=$(cat .local/nexus-admin.password)
 
@@ -62,11 +50,11 @@ case "$status" in
 esac
 
 put_json() {
-    admin -X PUT -H 'Content-Type: application/json' --data-binary @- "$api/$1"
+    admin -X PUT -H 'Content-Type: application/json' --data-binary @- "$api/$1" >/dev/null
 }
 
 post_json() {
-    admin -X POST -H 'Content-Type: application/json' --data-binary @- "$api/$1"
+    admin -X POST -H 'Content-Type: application/json' --data-binary @- "$api/$1" >/dev/null
 }
 
 admin "$api/security/anonymous" | jq '.enabled = false' | put_json security/anonymous
@@ -85,31 +73,30 @@ if ! jq -e 'any(.[]; .name == "docker-hosted")' <<<"$repositories" >/dev/null; t
 JSON
 fi
 
-if ! admin "$api/security/roles/publisher" >/dev/null 2>&1; then
-    post_json security/roles <<'JSON'
-{
-  "id": "publisher",
-  "name": "Artifact publisher",
-  "description": "Resolve Maven dependencies and publish Maven and Docker artifacts",
-  "privileges": [
-    "nx-repository-view-maven2-maven-public-browse",
-    "nx-repository-view-maven2-maven-public-read",
-    "nx-repository-view-maven2-maven-releases-browse",
-    "nx-repository-view-maven2-maven-releases-read",
-    "nx-repository-view-maven2-maven-releases-add",
-    "nx-repository-view-maven2-maven-releases-edit",
-    "nx-repository-view-maven2-maven-snapshots-browse",
-    "nx-repository-view-maven2-maven-snapshots-read",
-    "nx-repository-view-maven2-maven-snapshots-add",
-    "nx-repository-view-maven2-maven-snapshots-edit",
-    "nx-repository-view-docker-docker-hosted-browse",
-    "nx-repository-view-docker-docker-hosted-read",
-    "nx-repository-view-docker-docker-hosted-add",
-    "nx-repository-view-docker-docker-hosted-edit"
-  ],
-  "roles": []
-}
-JSON
+# Nexus doesn't create per-repository privileges for its built-in Maven repositories, so the
+# lab defines its own. Each one allows only browse, read, add and edit: publishers can't delete.
+publisher_privileges=()
+for repo in maven2:maven-public maven2:maven-releases maven2:maven-snapshots docker:docker-hosted; do
+    format=${repo%%:*} name=${repo#*:}
+    privilege="lab-publish-$name"
+    publisher_privileges+=("$privilege")
+    if ! admin "$api/security/privileges/$privilege" >/dev/null 2>&1; then
+        jq -n --arg name "$privilege" --arg format "$format" --arg repo "$name" '{
+          name: $name, description: "Browse, read and publish to \($repo)",
+          actions: ["BROWSE", "READ", "ADD", "EDIT"], format: $format, repository: $repo
+        }' | post_json security/privileges/repository-view
+    fi
+done
+
+role=$(jq -n --args '{
+  id: "publisher", name: "Artifact publisher",
+  description: "Resolve Maven dependencies and publish Maven and Docker artifacts",
+  privileges: $ARGS.positional, roles: []
+}' "${publisher_privileges[@]}")
+if admin "$api/security/roles/publisher" >/dev/null 2>&1; then
+    put_json security/roles/publisher <<<"$role"
+else
+    post_json security/roles <<<"$role"
 fi
 
 users=$(admin "$api/security/users?userId=$NEXUS_USER")
@@ -125,7 +112,7 @@ else
         admin -X PUT -H 'Content-Type: text/plain' --data-binary @- "$api/security/users/$NEXUS_USER/change-password"
 fi
 
-curl --silent --show-error --fail --max-time 15 -u "$NEXUS_USER:$NEXUS_PASSWORD" \
+curl --silent --fail --max-time 15 -u "$NEXUS_USER:$NEXUS_PASSWORD" \
     "$api/status/check" -o /dev/null || {
     # A scoped account can read the Maven group without administrative status permissions.
     curl --silent --show-error --fail --max-time 30 -u "$NEXUS_USER:$NEXUS_PASSWORD" \
