@@ -1,0 +1,28 @@
+name: local-delivery-lab
+services:
+  nexus:
+    image: sonatype/nexus3:3.91.3-ubi
+    ports:
+      - "127.0.0.1:8081:8081"
+      - "127.0.0.1:5000:5000"
+    volumes:
+      - nexus-data:/nexus-data
+  jenkins:
+    build: ./infra/jenkins
+    ports:
+      - "127.0.0.1:8080:8080"
+    group_add:
+      - "${DOCKER_GID:-0}"
+    environment:
+      NEXUS_URL: http://nexus:8081
+      REGISTRY: 127.0.0.1:5000
+    volumes:
+      - jenkins-data:/var/jenkins_home
+      - ./Jenkinsfile:/source/Jenkinsfile:ro
+      - ./apps:/source/apps:ro
+      - ./config:/source/config:ro
+      - ./scripts:/source/scripts:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+volumes:
+  nexus-data:
+  jenkins-data:
