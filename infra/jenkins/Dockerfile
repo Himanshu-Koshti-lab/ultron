@@ -9,4 +9,4 @@ COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/
 ENV PATH="/usr/share/maven/bin:${PATH}"
 USER jenkins
 RUN jenkins-plugin-cli --plugins workflow-aggregator pipeline-model-definition credentials-binding
-COPY job.groovy /usr/share/jenkins/ref/init.groovy.d/delivery-job.groovy
+COPY job.groovy /usr/share/jenkins/ref/init.groovy.d/delivery-job.groovy.override

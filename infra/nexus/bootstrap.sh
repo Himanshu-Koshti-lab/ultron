@@ -36,13 +36,30 @@ admin() {
     curl --silent --show-error --fail-with-body --max-time 30 -u "admin:$admin_password" "$@"
 }
 
-if ! admin "$api/security/realms/active" >/dev/null 2>&1; then
-    new_password=$admin_password
-    admin_password=$(docker compose exec -T nexus cat /nexus-data/admin.password)
-    printf '%s' "$new_password" |
-        admin -X PUT -H 'Content-Type: text/plain' --data-binary @- "$api/security/users/admin/change-password"
-    admin_password=$new_password
-fi
+out_of_step() {
+    echo "$1 The Nexus volume and .local/ are out of step." >&2
+    echo 'Restore the .local/ files that belong to this volume, or run make reset to delete all lab data and start over.' >&2
+    exit 1
+}
+
+status=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 30 \
+    -u "admin:$admin_password" "$api/security/realms/active")
+case "$status" in
+    200) ;;
+    401)
+        # First run: replace the generated first-run password with the one in .local/.
+        new_password=$admin_password
+        admin_password=$(docker compose exec -T nexus cat /nexus-data/admin.password 2>/dev/null) ||
+            out_of_step 'Nexus rejects .local/nexus-admin.password and its first-run password is gone.'
+        printf '%s' "$new_password" |
+            admin -X PUT -H 'Content-Type: text/plain' --data-binary @- "$api/security/users/admin/change-password"
+        admin_password=$new_password
+        ;;
+    *)
+        echo "Nexus returned HTTP $status for an admin request. See docker compose logs nexus." >&2
+        exit 1
+        ;;
+esac
 
 put_json() {
     admin -X PUT -H 'Content-Type: application/json' --data-binary @- "$api/$1"
@@ -102,6 +119,10 @@ if ! jq -e --arg user "$NEXUS_USER" 'any(.[]; .userId == $user and .source == "d
       emailAddress: "publisher@example.invalid", password: $password,
       status: "active", roles: ["publisher"]
     }' | post_json security/users
+else
+    # Keep the existing account in step with .local/nexus-publisher.env.
+    printf '%s' "$NEXUS_PASSWORD" |
+        admin -X PUT -H 'Content-Type: text/plain' --data-binary @- "$api/security/users/$NEXUS_USER/change-password"
 fi
 
 curl --silent --show-error --fail --max-time 15 -u "$NEXUS_USER:$NEXUS_PASSWORD" \
@@ -109,5 +130,5 @@ curl --silent --show-error --fail --max-time 15 -u "$NEXUS_USER:$NEXUS_PASSWORD"
     # A scoped account can read the Maven group without administrative status permissions.
     curl --silent --show-error --fail --max-time 30 -u "$NEXUS_USER:$NEXUS_PASSWORD" \
         "$base/repository/maven-public/" -o /dev/null
-}
+} || out_of_step 'Nexus rejects the publisher credentials in .local/nexus-publisher.env.'
 echo 'Nexus is ready. Publisher credentials are in .local/nexus-publisher.env.'
